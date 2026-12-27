@@ -1,0 +1,89 @@
+/* ==========================================================================
+   SmartBiz Portal — Clean A4 Print Stylesheet for Invoices
+   Hides navbar, controls, builder panel & mobile nav; prints ONLY the invoice
+   ========================================================================== */
+
+@page {
+  size: A4 portrait;
+  margin: 14mm;
+}
+
+@media print {
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  html, body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    min-height: auto !important;
+  }
+
+  /* Hide all navigation, chrome, modals, toasts, and non-invoice sections */
+  .no-print,
+  .topbar,
+  .nav-mobile,
+  .app-footer,
+  .modal-backdrop,
+  .toast-container,
+  .billing-builder-col,
+  .saved-invoices-section,
+  #view-billing .page-header,
+  #view-billing .invoice-toolbar {
+    display: none !important;
+  }
+
+  /* Show only the billing view invoice sheet */
+  .main-content {
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .view {
+    display: none !important;
+  }
+
+  #view-billing {
+    display: block !important;
+  }
+
+  #view-billing .container {
+    max-width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .billing-layout {
+    display: block !important;
+  }
+
+  .invoice-preview-shell {
+    display: block !important;
+  }
+
+  .invoice-sheet {
+    border: none !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    width: 100% !important;
+  }
+
+  .inv-table {
+    page-break-inside: auto;
+  }
+
+  .inv-table tr {
+    page-break-inside: avoid;
+    page-break-after: auto;
+  }
+
+  .inv-totals-wrap,
+  .inv-footer {
+    page-break-inside: avoid;
+  }
+}
