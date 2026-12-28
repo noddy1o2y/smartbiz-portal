@@ -3,3 +3,4 @@ A full-stack web app for local service businesses with public appointment bookin
 
 - **Live Demo:** https://your-site-name.netlify.app
 - **Tech Stack:** HTML, CSS, JavaScript, Supabase (PostgreSQL + Auth + RLS)
+  
