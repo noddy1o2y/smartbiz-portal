@@ -1,0 +1,10 @@
+{
+  "name": "SmartBiz Portal",
+  "short_name": "SmartBiz",
+  "description": "Smart Booking, Billing & CRM Portal for local businesses.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#2563eb",
+  "orientation": "portrait"
+}
