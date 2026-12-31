@@ -1,8 +1,9 @@
 /**
- * SmartBiz Portal — Main Application Shell & Router (Phase 2)
- * ------------------------------------------------------------
- * - Keeps `Booking` publicly accessible for customers.
+ * SmartBiz Portal — Main Application Shell & Router (Phase 3: Multi-Tenant SaaS)
+ * ------------------------------------------------------------------------------
+ * - Keeps `Booking` publicly accessible for customers (`?biz=salon-slug`).
  * - Protects `Dashboard`, `Billing`, and `Services` behind Supabase Owner Auth.
+ * - Gates `Billing` behind the ₹499 Pro plan with a direct UPI/WhatsApp upgrade modal.
  * - Restores session automatically on load & syncs live pending booking badges.
  */
 
@@ -11,6 +12,11 @@ window.SmartBiz = window.SmartBiz || {};
 (function (app) {
   const VALID_VIEWS = ['booking', 'dashboard', 'billing', 'services'];
   const PROTECTED_VIEWS = new Set(['dashboard', 'billing', 'services']);
+  const PRO_ONLY_VIEWS = new Set(['billing']);
+
+  // Change this to your real WhatsApp number (with 91 country code, no + or spaces)
+  const SUPPORT_WHATSAPP = '919876543210';
+
   let currentView = 'booking';
 
   function getCurrentView() {
@@ -37,10 +43,49 @@ window.SmartBiz = window.SmartBiz || {};
     });
   }
 
+  // Update the page title with the active business name when loaded from Supabase
+  function applyBusinessBranding(biz) {
+    if (!biz) return;
+    if (biz.name) {
+      document.title = `${biz.name} — SmartBiz Portal`;
+    }
+    const modePill = document.getElementById('viewModePill');
+    if (modePill && biz.plan === 'pro' && app.auth && app.auth.isAuthenticated()) {
+      modePill.title = 'Pro Plan (₹499/mo) Active';
+    }
+  }
+
+  // Clean upgrade modal for Basic (₹199/mo) owners who tap Pro features
+  function openUpgradeModal(featureName) {
+    const biz = app.getCurrentBusiness ? app.getCurrentBusiness() : null;
+    const bizName = biz && biz.name ? biz.name : 'my business';
+    const waText = encodeURIComponent(
+      `Hi! I want to upgrade ${bizName} to the SmartBiz Pro Plan (₹499/mo) via UPI to unlock ${featureName}.`
+    );
+    const waLink = `https://wa.me/${SUPPORT_WHATSAPP}?text=${waText}`;
+
+    const message =
+      `GST Billing, PDF Invoices, Customer CRM, and Revenue Reports are part of the SmartBiz Pro Plan (₹499/month).\n\n` +
+      `Pay via UPI and send us a quick screenshot on WhatsApp—we'll unlock Pro for your account immediately!`;
+
+    if (app.utils && typeof app.utils.confirmDialog === 'function') {
+      app.utils.confirmDialog({
+        title: `Unlock ${featureName} — Pro Plan (₹499/mo)`,
+        message,
+        confirmLabel: 'Upgrade via WhatsApp',
+        onConfirm: () => {
+          window.open(waLink, '_blank', 'noopener,noreferrer');
+        }
+      });
+    } else {
+      alert(message);
+    }
+  }
+
   function navigate(viewName, updateHash = true) {
     const target = VALID_VIEWS.includes(viewName) ? viewName : 'booking';
 
-    // Gate protected owner tabs with a smooth Login modal prompt
+    // 1. Gate protected owner tabs behind Supabase Owner Auth
     if (PROTECTED_VIEWS.has(target) && !app.auth.isAuthenticated()) {
       currentView = target;
       VALID_VIEWS.forEach((v) => {
@@ -58,13 +103,25 @@ window.SmartBiz = window.SmartBiz || {};
       }
 
       if (app.views && app.views[target]) {
-        app.views[target].render(); // Renders inline auth gate card
+        app.views[target].render();
       }
       app.auth.openLoginModal(target);
 
       if (updateHash && window.location.hash !== `#${target}`) {
         history.replaceState(null, '', `#${target}`);
       }
+      return;
+    }
+
+    // 2. Gate Pro-only tabs (Billing) if the business is loaded and on the Basic (₹199) plan
+    const biz = app.getCurrentBusiness ? app.getCurrentBusiness() : null;
+    if (
+      PRO_ONLY_VIEWS.has(target) &&
+      biz &&
+      typeof app.isProPlan === 'function' &&
+      !app.isProPlan(biz)
+    ) {
+      openUpgradeModal('GST Billing & Invoices');
       return;
     }
 
@@ -151,8 +208,17 @@ window.SmartBiz = window.SmartBiz || {};
       });
     });
 
+    // Load active business from URL (?biz=slug) if supabase-client.js supports it
+    if (typeof app.loadCurrentBusiness === 'function') {
+      try {
+        const biz = await app.loadCurrentBusiness();
+        applyBusinessBranding(biz);
+      } catch (err) {
+        console.warn('Could not load business context:', err);
+      }
+    }
+
     // Restore Supabase Auth session before deciding whether protected tabs open
-    // Note: Keep the auth callback side-effect free of direct DB calls (deferred in auth.js)
     await app.auth.initAuth((event) => {
       updatePendingBadge();
       if (event === 'SIGNED_OUT') {
@@ -181,6 +247,7 @@ window.SmartBiz = window.SmartBiz || {};
   app.navigate = navigate;
   app.getCurrentView = getCurrentView;
   app.updatePendingBadge = updatePendingBadge;
+  app.openUpgradeModal = openUpgradeModal;
 
   document.addEventListener('DOMContentLoaded', init);
 })(window.SmartBiz);
