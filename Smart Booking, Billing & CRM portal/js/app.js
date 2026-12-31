@@ -15,7 +15,7 @@ window.SmartBiz = window.SmartBiz || {};
   const PRO_ONLY_VIEWS = new Set(['billing']);
 
   // Change this to your real WhatsApp number (with 91 country code, no + or spaces)
-  const SUPPORT_WHATSAPP = '919876543210';
+  const SUPPORT_WHATSAPP = '8595290313';
 
   let currentView = 'booking';
 
