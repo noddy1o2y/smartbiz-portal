@@ -1,13 +1,9 @@
 /**
- * SmartBiz Portal — Supabase PostgreSQL Cloud Data Layer (Phase 2)
- * -----------------------------------------------------------------
- * Replaces Phase 1 `localStorage` calls with live async Supabase queries.
- * - Maps snake_case DB columns <-> camelCase JS objects cleanly.
- * - Uses SECURITY DEFINER RPCs (`get_booked_slots`, `create_public_booking`)
- *   so unauthenticated customers can check slot availability & book safely
- *   without gaining SELECT access to other customers' PII.
- * - Enforces atomic database-level double-booking prevention (unique index
- *   catching PostgreSQL error code `23505`).
+ * SmartBiz Portal — Supabase PostgreSQL Cloud Data Layer (Phase 3: Multi-Tenant SaaS)
+ * -----------------------------------------------------------------------------------
+ * - Keeps all Phase 2 row mappers, RPCs, and in-memory caching.
+ * - Automatically scopes services, bookings, and invoices to the active `business_id`.
+ * - Enforces atomic database-level double-booking prevention (error code `23505`).
  */
 
 window.SmartBiz = window.SmartBiz || {};
@@ -29,11 +25,14 @@ window.SmartBiz = window.SmartBiz || {};
     return sb;
   }
 
+  // Helper to get the currently loaded business ID (returns null if not yet loaded)
+  function getActiveBusinessId() {
+    const biz = app.getCurrentBusiness ? app.getCurrentBusiness() : null;
+    return biz && biz.id ? biz.id : null;
+  }
+
   /**
    * Translates common Supabase/Postgres errors into helpful user messages.
-   * NOTE: Never signs the user out on DB/RLS errors — and shows the actual
-   * Postgres error detail when the user is already signed in so RLS/GRANT
-   * issues are easy to diagnose.
    */
   function formatDbError(error, fallback = 'Database request failed.') {
     if (!error) return fallback;
@@ -61,7 +60,7 @@ window.SmartBiz = window.SmartBiz || {};
     }
     if (code === '42501' || msg.toLowerCase().includes('row-level security') || msg.toLowerCase().includes('permission denied')) {
       if (signedIn) {
-        return `Database permission/RLS error (${code || '42501'}): ${msg}. You are still signed in as ${app.auth.getUserEmail()} — please run the updated GRANT & RLS policies from schema.sql in Supabase SQL Editor.`;
+        return `Database permission/RLS error (${code || '42501'}): ${msg}. You are still signed in as ${app.auth.getUserEmail()} — please check your GRANT & RLS policies in Supabase SQL Editor.`;
       }
       return 'Access denied by database security policy. Please sign in as the Owner.';
     }
@@ -73,6 +72,7 @@ window.SmartBiz = window.SmartBiz || {};
   function mapServiceFromDb(row) {
     return {
       id: row.id,
+      businessId: row.business_id || null,
       name: row.name,
       category: row.category,
       duration: Number(row.duration) || 30,
@@ -86,6 +86,7 @@ window.SmartBiz = window.SmartBiz || {};
   function mapBookingFromDb(row) {
     return {
       id: row.id,
+      businessId: row.business_id || null,
       customerName: row.customer_name,
       phone: row.phone,
       serviceId: row.service_id,
@@ -103,6 +104,7 @@ window.SmartBiz = window.SmartBiz || {};
   function mapInvoiceFromDb(row) {
     return {
       id: row.id,
+      businessId: row.business_id || null,
       bookingId: row.booking_id || '',
       customerName: row.customer_name || '',
       customerPhone: row.customer_phone || '',
@@ -145,7 +147,12 @@ window.SmartBiz = window.SmartBiz || {};
 
   async function fetchServices(includeInactive = false) {
     const sb = requireClient();
+    const businessId = getActiveBusinessId();
+
     let query = sb.from('services').select('*').order('created_at', { ascending: true });
+    if (businessId) {
+      query = query.eq('business_id', businessId);
+    }
     if (!includeInactive) {
       query = query.eq('active', true);
     }
@@ -160,6 +167,8 @@ window.SmartBiz = window.SmartBiz || {};
 
   async function saveService(serviceData) {
     const sb = requireClient();
+    const businessId = getActiveBusinessId();
+
     const payload = {
       name: serviceData.name.trim(),
       category: serviceData.category,
@@ -168,6 +177,10 @@ window.SmartBiz = window.SmartBiz || {};
       description: (serviceData.description || '').trim(),
       active: serviceData.active !== false
     };
+
+    if (businessId) {
+      payload.business_id = businessId;
+    }
 
     let result;
     if (serviceData.id) {
@@ -222,10 +235,6 @@ window.SmartBiz = window.SmartBiz || {};
     return cache.bookedSlotsByDate.get(date) || new Set();
   }
 
-  /**
-   * Fetches ONLY occupied "HH:MM" slot strings for a date via the safe
-   * `get_booked_slots` RPC so customer names & phones stay hidden from `anon`.
-   */
   async function fetchBookedSlotsForDate(date) {
     if (!date) return new Set();
     const sb = requireClient();
@@ -238,17 +247,21 @@ window.SmartBiz = window.SmartBiz || {};
     return set;
   }
 
-  /**
-   * Fetches all bookings (Owner-only via RLS).
-   */
   async function fetchBookings() {
     const sb = requireClient();
-    const { data, error } = await sb
+    const businessId = getActiveBusinessId();
+
+    let query = sb
       .from('bookings')
       .select('*')
       .order('booking_date', { ascending: true })
       .order('booking_time', { ascending: true });
 
+    if (businessId) {
+      query = query.eq('business_id', businessId);
+    }
+
+    const { data, error } = await query;
     if (error) {
       throw new Error(formatDbError(error, 'Failed to load bookings.'));
     }
@@ -256,10 +269,6 @@ window.SmartBiz = window.SmartBiz || {};
     return cache.bookings;
   }
 
-  /**
-   * Creates a booking atomically through `create_public_booking` RPC.
-   * Performs live double-booking prevention against PostgreSQL.
-   */
   async function createBooking(data) {
     try {
       const sb = requireClient();
@@ -279,12 +288,10 @@ window.SmartBiz = window.SmartBiz || {};
         };
       }
 
-      // Immediately mark this slot booked in the local slot cache
       const set = cache.bookedSlotsByDate.get(data.date) || new Set();
       set.add(data.time);
       cache.bookedSlotsByDate.set(data.date, set);
 
-      // If owner is signed in, refresh bookings cache
       if (app.auth && app.auth.isAuthenticated()) {
         cache.bookings.unshift(created);
       }
@@ -313,7 +320,6 @@ window.SmartBiz = window.SmartBiz || {};
       const idx = cache.bookings.findIndex((b) => b.id === id);
       if (idx !== -1) cache.bookings[idx] = updated;
 
-      // Invalidate slot cache for that date so Booking page sees freed/taken slot
       cache.bookedSlotsByDate.delete(updated.date);
 
       return { ok: true, booking: updated };
@@ -349,11 +355,18 @@ window.SmartBiz = window.SmartBiz || {};
 
   async function fetchInvoices() {
     const sb = requireClient();
-    const { data, error } = await sb
+    const businessId = getActiveBusinessId();
+
+    let query = sb
       .from('invoices')
       .select('*')
       .order('created_at', { ascending: false });
 
+    if (businessId) {
+      query = query.eq('business_id', businessId);
+    }
+
+    const { data, error } = await query;
     if (error) {
       throw new Error(formatDbError(error, 'Failed to load invoices.'));
     }
@@ -363,6 +376,8 @@ window.SmartBiz = window.SmartBiz || {};
 
   async function saveInvoice(invoiceObj) {
     const sb = requireClient();
+    const businessId = getActiveBusinessId();
+
     const payload = {
       id: invoiceObj.id.trim(),
       booking_id: invoiceObj.bookingId || null,
@@ -383,6 +398,10 @@ window.SmartBiz = window.SmartBiz || {};
       payment_status: invoiceObj.paymentStatus || 'Paid',
       notes: invoiceObj.notes || ''
     };
+
+    if (businessId) {
+      payload.business_id = businessId;
+    }
 
     const { data, error } = await sb
       .from('invoices')
