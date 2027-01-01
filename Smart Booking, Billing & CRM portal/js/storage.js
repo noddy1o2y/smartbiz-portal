@@ -278,7 +278,8 @@ window.SmartBiz = window.SmartBiz || {};
         p_service_id: data.serviceId,
         p_booking_date: data.date,
         p_booking_time: data.time,
-        p_notes: (data.notes || '').trim()
+        p_notes: (data.notes || '').trim(),
+        p_business_id: getActiveBusinessId()
       });
 
       if (error) {
