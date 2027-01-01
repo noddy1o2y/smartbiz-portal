@@ -1,10 +1,10 @@
 /**
  * SmartBiz Portal — View 1: Customer Booking Page (Public View)
  * --------------------------------------------------------------
- * Fetches active services & booked time slots live from Supabase.
- * - Unauthenticated customers can browse services and submit bookings.
- * - Double-booking prevention runs live against PostgreSQL (`get_booked_slots`
- *   RPC + atomic unique index inside `create_public_booking` RPC).
+ * - Fetches active services & booked time slots live from Supabase.
+ * - Generates time slots dynamically from the business's open/close hours.
+ * - Includes Privacy Policy & Customer Data Consent checkbox + modal.
+ * - Allows customers to submit Cancel / Reschedule requests safely via RPC.
  */
 
 window.SmartBiz = window.SmartBiz || {};
@@ -20,6 +20,33 @@ window.SmartBiz = window.SmartBiz || {};
     isLoadingSlots: false,
     loadError: ''
   };
+
+  function getActiveBusiness() {
+    return (app.getCurrentBusiness && app.getCurrentBusiness()) || null;
+  }
+
+  /**
+   * Generates "HH:MM" time slots from the active business's open_hour,
+   * close_hour, and slot_interval_min in Supabase.
+   */
+  function getDynamicTimeSlots() {
+    const biz = getActiveBusiness();
+    const openHour = biz && biz.open_hour != null ? Number(biz.open_hour) : 10;
+    const closeHour = biz && biz.close_hour != null ? Number(biz.close_hour) : 20;
+    const interval = biz && biz.slot_interval_min ? Number(biz.slot_interval_min) : 30;
+
+    if (isNaN(openHour) || isNaN(closeHour) || openHour >= closeHour || interval < 15) {
+      return app.seed.TIME_SLOTS;
+    }
+
+    const slots = [];
+    for (let totalMin = openHour * 60; totalMin < closeHour * 60; totalMin += interval) {
+      const h = Math.floor(totalMin / 60);
+      const m = totalMin % 60;
+      slots.push(`${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`);
+    }
+    return slots.length > 0 ? slots : app.seed.TIME_SLOTS;
+  }
 
   function ensureDefaults() {
     const today = app.seed.getRelativeDateISO(0);
@@ -62,6 +89,12 @@ window.SmartBiz = window.SmartBiz || {};
     ensureDefaults();
 
     const biz = app.seed.BUSINESS_INFO;
+    const liveBiz = getActiveBusiness();
+    const displayTimings =
+      liveBiz && liveBiz.open_hour != null && liveBiz.close_hour != null
+        ? `${app.utils.formatTime(`${String(liveBiz.open_hour).padStart(2, '0')}:00`)} – ${app.utils.formatTime(`${String(liveBiz.close_hour).padStart(2, '0')}:00`)}`
+        : biz.timings;
+
     const activeServices = app.storage.getActiveServices();
     const categories = ['All', ...new Set(activeServices.map((s) => s.category))];
     if (!categories.includes(state.category)) state.category = 'All';
@@ -112,7 +145,7 @@ window.SmartBiz = window.SmartBiz || {};
                 </span>
                 <div>
                   <div class="hero-info-label">Opening Hours</div>
-                  <div class="hero-info-val">${app.utils.escapeHtml(biz.timings)}</div>
+                  <div class="hero-info-val">${app.utils.escapeHtml(displayTimings)}</div>
                 </div>
               </div>
               <div class="hero-info-row">
@@ -258,21 +291,23 @@ window.SmartBiz = window.SmartBiz || {};
     if (state.selectedTime && bookedSlots.has(state.selectedTime)) {
       state.selectedTime = '';
     }
-    return app.seed.TIME_SLOTS.map((slot) => {
-      const isBooked = bookedSlots.has(slot);
-      const isSelected = slot === state.selectedTime && !isBooked;
-      return `
-        <button
-          type="button"
-          class="slot-btn ${isSelected ? 'selected' : ''}"
-          data-slot="${slot}"
-          ${isBooked ? 'disabled aria-label="' + app.utils.formatTime(slot) + ' already booked"' : ''}
-        >
-          <span>${app.utils.formatTime(slot)}</span>
-          ${isBooked ? '<span class="slot-tag">Booked</span>' : ''}
-        </button>
-      `;
-    }).join('');
+    return getDynamicTimeSlots()
+      .map((slot) => {
+        const isBooked = bookedSlots.has(slot);
+        const isSelected = slot === state.selectedTime && !isBooked;
+        return `
+          <button
+            type="button"
+            class="slot-btn ${isSelected ? 'selected' : ''}"
+            data-slot="${slot}"
+            ${isBooked ? 'disabled aria-label="' + app.utils.formatTime(slot) + ' already booked"' : ''}
+          >
+            <span>${app.utils.formatTime(slot)}</span>
+            ${isBooked ? '<span class="slot-tag">Booked</span>' : ''}
+          </button>
+        `;
+      })
+      .join('');
   }
 
   function renderBookingForm(activeServices, selectedService) {
@@ -361,9 +396,26 @@ window.SmartBiz = window.SmartBiz || {};
             </div>
           </div>
 
+          <!-- Privacy Policy & Customer Data Consent -->
+          <div class="form-group" style="margin-top: 2px;">
+            <label style="display: flex; align-items: flex-start; gap: 8px; font-size: 13px; color: var(--text-muted, #475569); cursor: pointer;">
+              <input type="checkbox" id="bkConsent" style="margin-top: 2px;" checked />
+              <span>
+                I agree to the <a href="#" id="linkPrivacyPolicy" style="color: var(--indigo-600, #2563eb); text-decoration: underline;">Privacy Policy</a> and consent to share my name &amp; phone number with this business for appointment updates.
+              </span>
+            </label>
+            <span class="form-error" id="errBkConsent" hidden></span>
+          </div>
+
           <button type="submit" id="bkSubmitBtn" class="btn btn-primary btn-lg btn-block" ${activeServices.length === 0 ? 'disabled' : ''}>
             Confirm Appointment
           </button>
+
+          <div style="text-align: center; margin-top: 4px;">
+            <button type="button" id="btnOpenManageBooking" style="background: none; border: none; color: var(--indigo-600, #2563eb); font-size: 13px; cursor: pointer; text-decoration: underline;">
+              Already booked? Cancel or request reschedule
+            </button>
+          </div>
         </form>
       </div>
     `;
@@ -398,6 +450,9 @@ window.SmartBiz = window.SmartBiz || {};
           <button type="button" class="btn btn-primary btn-block" id="btnBookAnother">
             Book Another Appointment
           </button>
+          <button type="button" class="btn btn-secondary btn-block" id="btnConfirmRequestChange">
+            Cancel / Request Reschedule
+          </button>
           <div class="form-grid cols-2">
             <button type="button" class="btn btn-secondary" id="btnGoToDashboard">
               ${app.auth.isAuthenticated() ? 'View in Dashboard' : 'Owner Portal'}
@@ -414,6 +469,91 @@ window.SmartBiz = window.SmartBiz || {};
         </div>
       </div>
     `;
+  }
+
+  /* ==================== PRIVACY & REQUEST MODALS ==================== */
+
+  function openPrivacyModal() {
+    const biz = app.seed.BUSINESS_INFO;
+    app.utils.openModal({
+      title: 'Privacy Policy & Data Consent',
+      bodyHtml: `
+        <div style="font-size: 14px; line-height: 1.6; color: #334155;">
+          <p><strong>1. What we collect:</strong> When you book with <strong>${app.utils.escapeHtml(biz.name)}</strong>, we collect your name, phone number, selected service, appointment date/time, and optional notes.</p>
+          <p style="margin-top: 10px;"><strong>2. How we use it:</strong> Your details are used strictly to confirm your appointment, prevent double-booking, contact you regarding changes, and generate billing invoices.</p>
+          <p style="margin-top: 10px;"><strong>3. Data security &amp; isolation:</strong> Your booking is stored securely in our cloud database and is accessible only to this business's authorized staff.</p>
+          <p style="margin-top: 10px;"><strong>4. Your rights:</strong> You may request cancellation, rescheduling, or deletion of your personal data anytime by contacting ${app.utils.escapeHtml(biz.phone)} or ${app.utils.escapeHtml(biz.email)}.</p>
+        </div>
+      `,
+      footerHtml: `<button type="button" class="btn btn-primary" data-modal-close>Got it</button>`
+    });
+  }
+
+  function openRequestChangeModal(prefillId = '', prefillPhone = '') {
+    app.utils.openModal({
+      title: 'Cancel or Request Reschedule',
+      bodyHtml: `
+        <form id="changeRequestForm" class="form-grid" novalidate>
+          <div class="form-group">
+            <label class="form-label" for="reqBookingId">Booking ID <span class="req">*</span></label>
+            <input type="text" id="reqBookingId" class="form-control" value="${app.utils.escapeHtml(prefillId)}" placeholder="Paste your Booking ID" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="reqPhone">Phone Number <span class="req">*</span></label>
+            <input type="tel" id="reqPhone" class="form-control" value="${app.utils.escapeHtml(prefillPhone)}" placeholder="10-digit mobile used for booking" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="reqType">Request Type</label>
+            <select id="reqType" class="form-control">
+              <option value="Reschedule Requested">Request Reschedule</option>
+              <option value="Cancel Requested">Request Cancellation</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="reqNote">Preferred New Date/Time or Reason</label>
+            <textarea id="reqNote" class="form-control" rows="2" placeholder="e.g. Please move to tomorrow at 4:00 PM"></textarea>
+          </div>
+          <span class="form-error" id="errReqForm" hidden></span>
+        </form>
+      `,
+      footerHtml: `
+        <button type="button" class="btn btn-secondary" data-modal-close>Close</button>
+        <button type="button" class="btn btn-primary" id="btnSubmitChangeRequest">Submit Request</button>
+      `
+    });
+
+    const submitBtn = document.getElementById('btnSubmitChangeRequest');
+    if (submitBtn) {
+      submitBtn.addEventListener('click', async () => {
+        const bookingId = document.getElementById('reqBookingId').value.trim();
+        const phone = document.getElementById('reqPhone').value.trim();
+        const reqType = document.getElementById('reqType').value;
+        const note = document.getElementById('reqNote').value.trim();
+        const errEl = document.getElementById('errReqForm');
+
+        if (!bookingId || app.utils.cleanPhoneDigits(phone).length < 10) {
+          errEl.textContent = 'Please enter a valid Booking ID and 10-digit phone number.';
+          errEl.hidden = false;
+          return;
+        }
+
+        errEl.hidden = true;
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Submitting...';
+
+        const res = await app.storage.requestBookingChange(bookingId, phone, reqType, note);
+        if (!res.ok) {
+          errEl.textContent = res.error;
+          errEl.hidden = false;
+          submitBtn.disabled = false;
+          submitBtn.textContent = 'Submit Request';
+          return;
+        }
+
+        app.utils.closeModal();
+        app.utils.showToast('Request sent! The business will confirm shortly.', 'success', 4500);
+      });
+    }
   }
 
   function bindEvents(container, activeServices) {
@@ -470,9 +610,29 @@ window.SmartBiz = window.SmartBiz || {};
       });
     }
 
+    const confirmChangeBtn = container.querySelector('#btnConfirmRequestChange');
+    if (confirmChangeBtn && state.lastConfirmation) {
+      confirmChangeBtn.addEventListener('click', () => {
+        openRequestChangeModal(state.lastConfirmation.id, state.lastConfirmation.phone);
+      });
+    }
+
     const goDashBtn = container.querySelector('#btnGoToDashboard');
     if (goDashBtn) {
       goDashBtn.addEventListener('click', () => app.navigate('dashboard'));
+    }
+
+    const privacyLink = container.querySelector('#linkPrivacyPolicy');
+    if (privacyLink) {
+      privacyLink.addEventListener('click', (e) => {
+        e.preventDefault();
+        openPrivacyModal();
+      });
+    }
+
+    const manageBtn = container.querySelector('#btnOpenManageBooking');
+    if (manageBtn) {
+      manageBtn.addEventListener('click', () => openRequestChangeModal());
     }
 
     const form = container.querySelector('#bookingForm');
@@ -483,6 +643,7 @@ window.SmartBiz = window.SmartBiz || {};
     const nameInput = form.querySelector('#bkName');
     const phoneInput = form.querySelector('#bkPhone');
     const notesInput = form.querySelector('#bkNotes');
+    const consentInput = form.querySelector('#bkConsent');
     const submitBtn = form.querySelector('#bkSubmitBtn');
 
     const updateSummaryOnly = () => {
@@ -580,6 +741,13 @@ window.SmartBiz = window.SmartBiz || {};
         valid = false;
       } else {
         clearError(form, 'errBkTime');
+      }
+
+      if (consentInput && !consentInput.checked) {
+        showError(form, 'errBkConsent', null, 'Please accept the Privacy Policy & data consent to continue.');
+        valid = false;
+      } else {
+        clearError(form, 'errBkConsent');
       }
 
       if (!valid) return;
