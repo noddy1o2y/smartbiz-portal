@@ -432,7 +432,48 @@ window.SmartBiz = window.SmartBiz || {};
     }
     cache.invoices = cache.invoices.filter((inv) => inv.id !== id);
   }
+/* ==================== BUSINESS HOURS & CUSTOMER REQUESTS ==================== */
 
+  async function updateBusinessHours({ openHour, closeHour, slotIntervalMin = 30 }) {
+    const sb = requireClient();
+    const businessId = getActiveBusinessId();
+    if (!businessId) throw new Error('No active business loaded.');
+
+    const { data, error } = await sb
+      .from('businesses')
+      .update({
+        open_hour: Number(openHour),
+        close_hour: Number(closeHour),
+        slot_interval_min: Number(slotIntervalMin)
+      })
+      .eq('id', businessId)
+      .select()
+      .single();
+
+    if (error) throw new Error(formatDbError(error, 'Failed to update business hours.'));
+    if (app.getCurrentBusiness) {
+      Object.assign(app.getCurrentBusiness(), data);
+    }
+    return data;
+  }
+
+  async function requestBookingChange(bookingId, phone, requestType, note = '') {
+    const sb = requireClient();
+    const { data, error } = await sb.rpc('request_booking_change', {
+      p_booking_id: bookingId,
+      p_phone: app.utils.cleanPhoneDigits(phone),
+      p_request_type: requestType,
+      p_note: note.trim()
+    });
+
+    if (error) {
+      return { ok: false, error: formatDbError(error, 'Could not submit request.') };
+    }
+    if (!data) {
+      return { ok: false, error: 'Booking ID and phone number did not match.' };
+    }
+    return { ok: true };
+  }
   app.storage = {
     clearPrivateCache,
     formatDbError,
@@ -458,6 +499,9 @@ window.SmartBiz = window.SmartBiz || {};
     generateInvoiceNumber,
     fetchInvoices,
     saveInvoice,
-    deleteInvoice
+    deleteInvoice,
+    // Business Hours & Customer Requests
+    updateBusinessHours,
+    requestBookingChange,
   };
 })(window.SmartBiz);
