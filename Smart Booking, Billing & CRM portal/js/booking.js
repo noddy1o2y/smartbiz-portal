@@ -483,12 +483,14 @@ window.SmartBiz = window.SmartBiz || {};
           <p style="margin-top: 10px;"><strong>2. How we use it:</strong> Your details are used strictly to confirm your appointment, prevent double-booking, contact you regarding changes, and generate billing invoices.</p>
           <p style="margin-top: 10px;"><strong>3. Data security &amp; isolation:</strong> Your booking is stored securely in our cloud database and is accessible only to this business's authorized staff.</p>
           <p style="margin-top: 10px;"><strong>4. Your rights:</strong> You may request cancellation, rescheduling, or deletion of your personal data anytime by contacting ${app.utils.escapeHtml(biz.phone)} or ${app.utils.escapeHtml(biz.email)}.</p>
+          <div style="display: flex; justify-content: flex-end; margin-top: 16px;">
+            <button type="button" class="btn btn-primary" data-modal-close>Got it</button>
+          </div>
         </div>
-      `,
-      `<button type="button" class="btn btn-primary" data-modal-close>Got it</button>`
+      `
     );
   }
-
+  
   function openRequestChangeModal(prefillId = '', prefillPhone = '') {
     app.utils.openModal(
       'Cancel or Request Reschedule',
@@ -514,11 +516,11 @@ window.SmartBiz = window.SmartBiz || {};
             <textarea id="reqNote" class="form-control" rows="2" placeholder="e.g. Please move to tomorrow at 4:00 PM"></textarea>
           </div>
           <span class="form-error" id="errReqForm" hidden></span>
+          <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px;">
+            <button type="button" class="btn btn-secondary" data-modal-close>Close</button>
+            <button type="button" class="btn btn-primary" id="btnSubmitChangeRequest">Submit Request</button>
+          </div>
         </form>
-      `,
-      `
-        <button type="button" class="btn btn-secondary" data-modal-close>Close</button>
-        <button type="button" class="btn btn-primary" id="btnSubmitChangeRequest">Submit Request</button>
       `
     );
 
