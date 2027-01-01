@@ -475,9 +475,9 @@ window.SmartBiz = window.SmartBiz || {};
 
   function openPrivacyModal() {
     const biz = app.seed.BUSINESS_INFO;
-    app.utils.openModal({
-      title: 'Privacy Policy & Data Consent',
-      bodyHtml: `
+    app.utils.openModal(
+      'Privacy Policy & Data Consent',
+      `
         <div style="font-size: 14px; line-height: 1.6; color: #334155;">
           <p><strong>1. What we collect:</strong> When you book with <strong>${app.utils.escapeHtml(biz.name)}</strong>, we collect your name, phone number, selected service, appointment date/time, and optional notes.</p>
           <p style="margin-top: 10px;"><strong>2. How we use it:</strong> Your details are used strictly to confirm your appointment, prevent double-booking, contact you regarding changes, and generate billing invoices.</p>
@@ -485,14 +485,14 @@ window.SmartBiz = window.SmartBiz || {};
           <p style="margin-top: 10px;"><strong>4. Your rights:</strong> You may request cancellation, rescheduling, or deletion of your personal data anytime by contacting ${app.utils.escapeHtml(biz.phone)} or ${app.utils.escapeHtml(biz.email)}.</p>
         </div>
       `,
-      footerHtml: `<button type="button" class="btn btn-primary" data-modal-close>Got it</button>`
-    });
+      `<button type="button" class="btn btn-primary" data-modal-close>Got it</button>`
+    );
   }
 
   function openRequestChangeModal(prefillId = '', prefillPhone = '') {
-    app.utils.openModal({
-      title: 'Cancel or Request Reschedule',
-      bodyHtml: `
+    app.utils.openModal(
+      'Cancel or Request Reschedule',
+      `
         <form id="changeRequestForm" class="form-grid" novalidate>
           <div class="form-group">
             <label class="form-label" for="reqBookingId">Booking ID <span class="req">*</span></label>
@@ -516,11 +516,11 @@ window.SmartBiz = window.SmartBiz || {};
           <span class="form-error" id="errReqForm" hidden></span>
         </form>
       `,
-      footerHtml: `
+      `
         <button type="button" class="btn btn-secondary" data-modal-close>Close</button>
         <button type="button" class="btn btn-primary" id="btnSubmitChangeRequest">Submit Request</button>
       `
-    });
+    );
 
     const submitBtn = document.getElementById('btnSubmitChangeRequest');
     if (submitBtn) {
